@@ -1,9 +1,9 @@
-const CACHE_NAME = "minicloze-static-pwa-v49";
+const CACHE_NAME = "minicloze-static-pwa-v50";
 const APP_SHELL = [
   "/",
   "/index.html",
-  "/app.css?v=static-pwa-20261113-03",
-  "/app.js?v=static-pwa-20261113-03",
+  "/app.css?v=static-pwa-20261226-01",
+  "/app.js?v=static-pwa-20261226-01",
   "/manifest.webmanifest",
   "/icons/icon.svg",
   "/icons/icon-192.png",
@@ -79,11 +79,7 @@ async function networkFirst(request, fallbackPath) {
     if (cached) {
       return cached;
     }
-    return new Response("Offline — this resource is not cached yet.", {
-      status: 503,
-      statusText: "Service Unavailable",
-      headers: { "Content-Type": "text/plain; charset=utf-8" },
-    });
+    return offlineResponse();
   }
 }
 
@@ -97,9 +93,13 @@ async function staleWhileRevalidate(request) {
       }
       return response;
     })
-    .catch(() => cached);
+    .catch(() => cached || offlineResponse());
 
-  return cached || refresh || new Response("Offline — this resource is not cached yet.", {
+  return cached || refresh;
+}
+
+function offlineResponse() {
+  return new Response("Offline — this resource is not cached yet.", {
     status: 503,
     statusText: "Service Unavailable",
     headers: { "Content-Type": "text/plain; charset=utf-8" },
