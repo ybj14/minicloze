@@ -1,4 +1,4 @@
-const DATA_VERSION = "static-data-20261113-3";
+const DATA_VERSION = "static-data-20261226-1";
 const dataPath = (path) => `${path}?v=${DATA_VERSION}`;
 
 const COURSES = [
@@ -484,9 +484,9 @@ async function submitAnswer(answer) {
 
     currentSummary = data.summary;
     pendingNextCard = data.nextCard;
-    recordStoredStats(data.result.outcome === "correct");
+    const statsSaved = recordStoredStats(data.result.outcome === "correct");
     renderRoundSummary(data.summary);
-    renderFeedback(data.result);
+    renderFeedback(data.result, data.storageWarning || !statsSaved);
     fillClozeBlanks(data.correctAnswer);
     markChoices(answer, data.correctAnswer, data.result);
     els.nextButton.textContent = data.summary.finished ? "Finish" : "Next";
@@ -588,6 +588,7 @@ function answerRound(request) {
     acceptedNewAnswer = true;
   }
 
+  let storageWarning = false;
   if (acceptedNewAnswer) {
     const isCorrect = card.result.outcome === "correct";
     if (isCorrect) {
@@ -595,7 +596,11 @@ function answerRound(request) {
     }
     if (card.srsKey && !card.srsRecorded) {
       recordSrsReview(currentRound.srsProgress, card.srsKey, isCorrect, Date.now());
-      writeSrsProgress(currentRound.srsStorageKey, currentRound.srsProgress);
+      try {
+        writeSrsProgress(currentRound.srsStorageKey, currentRound.srsProgress);
+      } catch {
+        storageWarning = true;
+      }
       card.srsRecorded = true;
     }
     if (card.srsKey && !isCorrect) {
@@ -620,6 +625,7 @@ function answerRound(request) {
     wordExplanations: explanationsForCard(currentRound.course, card),
     summary,
     nextCard,
+    storageWarning,
   };
 }
 
@@ -1628,14 +1634,17 @@ function renderChoices(options) {
   );
 }
 
-function renderFeedback(result) {
+function renderFeedback(result, storageWarning = false) {
   const labels = {
     correct: "Correct",
     close: "Close",
     wrong: "Wrong",
   };
   els.feedback.className = `feedback ${result.outcome}`;
-  els.feedback.textContent = `${labels[result.outcome] || "Result"}: ${result.answer}`;
+  const message = `${labels[result.outcome] || "Result"}: ${result.answer}`;
+  els.feedback.textContent = storageWarning
+    ? `${message} Progress could not be saved in this browser.`
+    : message;
   show(els.feedback);
 }
 
@@ -1873,8 +1882,14 @@ function recordStoredStats(isCorrect) {
   } else {
     stats.streak = 0;
   }
-  localStorage.setItem(statsKey(), JSON.stringify(stats));
+  try {
+    localStorage.setItem(statsKey(), JSON.stringify(stats));
+  } catch {
+    renderStoredStats();
+    return false;
+  }
   renderStoredStats();
+  return true;
 }
 
 function readStats() {

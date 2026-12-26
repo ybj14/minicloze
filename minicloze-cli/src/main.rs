@@ -3,7 +3,7 @@ use minicloze_lib::{
         answer_distance, answer_with_transliteration, format_transliteration_cloze, is_tibetan,
         DISTANCE_FOR_CLOSE,
     },
-    langs::{normalize_language_input, propagate},
+    langs::{language_code_for_input, normalize_language_input, propagate},
     sentence::{
         generate_sentences, local_sentence_pool, prepare_local_sentences, Prompt, Sentence,
     },
@@ -78,10 +78,13 @@ async fn main() {
 
     let now = Instant::now();
 
-    let language = lang_codes
-        .get(&language_input.as_str())
-        .expect("Please enter a valid language")
-        .to_string();
+    let language = match resolve_language(&language_input) {
+        Ok(language) => language,
+        Err(error) => {
+            eprintln!("{error}");
+            exit(2);
+        }
+    };
 
     let round = match load_round(&language, inverse).await {
         Ok(round) => round,
@@ -143,12 +146,31 @@ async fn load_round(
         }
     }
 
-    let sentences = generate_sentences(language).await?;
+    let sentences = ensure_sentences_available(language, generate_sentences(language).await?)?;
     Ok(GameRound {
         cards: build_review_cards(sentences, language, inverse, false),
         srs: None,
         selection: None,
     })
+}
+
+fn resolve_language(input: &str) -> Result<String, String> {
+    language_code_for_input(input)
+        .map(str::to_string)
+        .ok_or_else(|| format!("Unknown language: {input}"))
+}
+
+fn ensure_sentences_available(
+    language: &str,
+    sentences: Vec<Sentence>,
+) -> Result<Vec<Sentence>, io::Error> {
+    if sentences.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("No sentences found for language {language}"),
+        ));
+    }
+    Ok(sentences)
 }
 
 fn build_review_cards(
@@ -521,5 +543,22 @@ mod tests {
         assert_eq!(normalize_language_input("bod-a2"), "Tibetan A2");
         assert_eq!(normalize_language_input("mongolian-a1"), "Mongolian A1");
         assert_eq!(normalize_language_input("mon-a2"), "Mongolian A2");
+    }
+
+    #[test]
+    fn resolves_aliases_and_reports_unknown_languages() {
+        assert_eq!(resolve_language("mongolian-a1").unwrap(), "mon-a1");
+        assert_eq!(
+            resolve_language("not-a-language").unwrap_err(),
+            "Unknown language: not-a-language"
+        );
+    }
+
+    #[test]
+    fn rejects_empty_sentence_results_before_starting_a_round() {
+        let error = ensure_sentences_available("zz", Vec::new()).unwrap_err();
+
+        assert_eq!(error.kind(), io::ErrorKind::NotFound);
+        assert_eq!(error.to_string(), "No sentences found for language zz");
     }
 }
